@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import AuthLayout from '../AuthLayout';
+import PasswordField from '../PasswordField';
+import { api } from '../api';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -17,22 +20,16 @@ export default function Login() {
       form.append('username', email);
       form.append('password', password);
 
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/login`, {
+      const { access_token } = await api('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: form.toString(),
       });
+      localStorage.setItem('token', access_token);
 
-      if (!res.ok) throw new Error('Invalid credentials');
-
-      const data = await res.json();
-      localStorage.setItem('token', data.access_token);
-
-      if (email === 'admin@example.com') {
-        navigate('/admin');
-      } else {
-        navigate('/workspace');
-      }
+      // If the role can't be read, the workspace is the safe default
+      const me = await api('/api/users/me').catch(() => null);
+      navigate(me?.role === 'admin' ? '/admin' : '/workspace');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -41,58 +38,29 @@ export default function Login() {
   };
 
   return (
-    <div className="auth-page">
-      {/* Decorative orbs matching landing hero */}
-      <div className="auth-orb orb-a" />
-      <div className="auth-orb orb-b" />
-      <div className="auth-orb orb-c" />
-
-      <div className="auth-card">
-        <div className="auth-logo">
-          <div className="logo-icon">
-            <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15v-4H7l5-9v4h4l-5 9z"/></svg>
-          </div>
-          <span className="auth-logo-name">Gesturera</span>
-        </div>
-
-        <h2 className="auth-heading">Welcome back</h2>
-        <p className="auth-subtext">Sign in to access your ASL workspace</p>
-
-        {error && <div className="auth-error">{error}</div>}
-
-        <form onSubmit={handleLogin}>
-          <label className="field-label">Email</label>
-          <input
-            id="login-email"
-            type="email"
-            className="input-field"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <label className="field-label">Password</label>
-          <input
-            id="login-password"
-            type="password"
-            className="input-field"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-          <button id="login-submit" type="submit" className="btn-accent btn-full" disabled={loading}>
-            {loading ? 'Signing in…' : 'Sign In'}
-          </button>
-        </form>
-
-        <div className="auth-link">
-          Don't have an account? <Link to="/signup">Sign Up</Link>
-        </div>
-        <div className="auth-link" style={{ marginTop: '0.5rem' }}>
-          <Link to="/" className="back-link">← Back to home</Link>
-        </div>
-      </div>
-    </div>
+    <AuthLayout title="Sign in" error={error}>
+      <form onSubmit={handleLogin}>
+        <label className="field-label" htmlFor="login-email">Email</label>
+        <input
+          id="login-email"
+          type="email"
+          className="input"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+        <PasswordField
+          id="login-password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <button id="login-submit" type="submit" className="btn btn-primary" disabled={loading}>
+          {loading ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+      <p className="auth-link">New here? <Link to="/signup">Create an account</Link></p>
+    </AuthLayout>
   );
 }

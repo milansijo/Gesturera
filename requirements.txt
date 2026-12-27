@@ -1,11 +1,29 @@
-torch>=2.0.0
-torchvision>=0.15.0
-torchaudio>=2.0.0
-opencv-python>=4.8.0
-mediapipe==0.8.11
+# Dataset, training and webcam tools. Python 3.11+.
+# Minimum versions have no known fixable vulnerabilities (checked with pip-audit).
+torch>=2.13.0
+torchvision>=0.28.0
+torchaudio>=2.11.0
+opencv-python>=4.8.1.78
+mediapipe>=0.10.33,<1
 numpy>=1.24.0
 pandas>=2.0.0
 matplotlib>=3.7.0
-scikit-learn>=1.3.0
-jupyter>=1.0.0
+scikit-learn>=1.5.0
+jupyter>=1.1.1
 kagglehub>=0.3.0
+
+# Pulled in by the above; listed to keep vulnerable versions out
+bleach>=6.4.0
+certifi>=2026.10.18
+filelock>=4.3.0
+fsspec>=2026.6.0
+jupyter-server>=2.21.0
+jupyterlab>=4.6.4
+mistune>=3.3.4
+nbconvert>=7.18.0
+notebook>=7.6.3
+pillow>=13.0.0
+setuptools>=84.1.0
+soupsieve>=4.0.0
+tornado>=6.6.1
+urllib3>=2.8.0

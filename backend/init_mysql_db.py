@@ -1,29 +1,17 @@
-import pymysql
+"""Create the database named in DATABASE_URL, using the credentials given there."""
+from sqlalchemy import create_engine, text
 
-def create_db(host="localhost", db_name="sign_copilot_db"):
-    passwords_to_try = ["", "root", "password", "admin", "1234", "123456"]
-    for password in passwords_to_try:
-        try:
-            connection = pymysql.connect(
-                host=host,
-                user="root",
-                password=password
-            )
-            with connection.cursor() as cursor:
-                cursor.execute(f"CREATE DATABASE IF NOT EXISTS {db_name};")
-            connection.commit()
-            print(f"Successfully connected with password '{password}' and created database '{db_name}'.")
-            
-            # Save the successful password to a file so we can use it in our config
-            with open("mysql_password.txt", "w") as f:
-                f.write(password)
-                
-            return True
-        except pymysql.err.OperationalError as e:
-            print(f"Failed with password '{password}': {e}")
-            
-    print("Failed to connect to MySQL with all common passwords. Please specify the password manually.")
-    return False
+from backend.database import engine
+
+def create_db():
+    db_name = engine.url.database
+    # Connect without selecting a database, because it may not exist yet
+    server = create_engine(engine.url.set(database=""))
+    quoted_name = server.dialect.identifier_preparer.quote_identifier(db_name)
+    with server.begin() as connection:
+        connection.execute(text(f"CREATE DATABASE IF NOT EXISTS {quoted_name}"))
+    server.dispose()
+    print(f"Database '{db_name}' is ready.")
 
 if __name__ == "__main__":
     create_db()

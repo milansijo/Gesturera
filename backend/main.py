@@ -1,69 +1,104 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from datetime import timedelta
 from typing import List
 
-from . import models, schemas, auth, inference
+from . import models, schemas, auth, config, inference, ratelimit
 from .database import engine, get_db
 
 # Create DB Tables
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Gesturera API")
+app = FastAPI(
+    title="Gesturera API",
+    docs_url="/docs" if config.ENABLE_DOCS else None,
+    redoc_url="/redoc" if config.ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
+)
 
 # Setup CORS
-origins = [
-    "http://localhost:5173", # Vite Dev Server
-    "http://127.0.0.1:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5174",
-    "http://localhost:5175",
-    "http://127.0.0.1:5175",
-    "http://localhost:3000"
-]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=config.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path not in (app.docs_url, app.redoc_url): # the docs pages load scripts from a CDN
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    """FastAPI's usual 422 body, but without echoing the input (it can be a password, or not valid JSON)."""
+    detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+def reject_if_limited(wait: int):
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+
 # Connect Inference Router
 app.include_router(inference.router)
 
 @app.post("/api/signup", response_model=schemas.UserResponse)
-def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(models.User).filter(models.User.email == user.email).first()
-    if db_user:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    
-    hashed_password = auth.get_password_hash(user.password)
-    # Default to "user". In real world you'd have logic to provision "admin"
-    role = "user"
-    if user.email == "admin@example.com":
-        role = "admin"
+def create_user(request: Request, user: schemas.UserCreate, db: Session = Depends(get_db)):
+    ip = ratelimit.client_ip(request)
+    if ip:
+        reject_if_limited(ratelimit.signup_ip_limiter.hit(ip))
 
-    db_user = models.User(email=user.email, hashed_password=hashed_password, role=role)
+    already_registered = HTTPException(status_code=400, detail="Email already registered")
+    if db.query(models.User).filter(models.User.email == user.email).first():
+        raise already_registered
+
+    # Admins are only made with `python -m backend.create_admin`
+    db_user = models.User(email=user.email, hashed_password=auth.get_password_hash(user.password), role="user")
     db.add(db_user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError: # someone else registered it in the meantime
+        db.rollback()
+        raise already_registered
     db.refresh(db_user)
     return db_user
 
 @app.post("/api/login", response_model=schemas.Token)
-def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == form_data.username).first()
-    if not user or not auth.verify_password(form_data.password, user.hashed_password):
+def login_for_access_token(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    ip = ratelimit.client_ip(request)
+    reject_if_limited(ratelimit.start_login(ip, form_data.username))
+    try:
+        user = auth.authenticate_user(db, form_data.username, form_data.password)
+    except Exception:
+        ratelimit.undo_login(ip, form_data.username)
+        raise
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    ratelimit.login_succeeded(ip, form_data.username)
     access_token_expires = timedelta(minutes=auth.ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = auth.create_access_token(
-        data={"sub": user.email, "role": user.role}, expires_delta=access_token_expires
+        data=auth.token_claims(user), expires_delta=access_token_expires
     )
     return {"access_token": access_token, "token_type": "bearer"}
 

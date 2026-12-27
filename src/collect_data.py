@@ -22,7 +22,7 @@ def main():
     if not os.path.exists(model_path):
         import urllib.request
         print("Downloading hand landmarker model...")
-        urllib.request.urlretrieve(
+        urllib.request.urlretrieve(  # nosec B310 - constant https URL
             "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
             model_path,
         )

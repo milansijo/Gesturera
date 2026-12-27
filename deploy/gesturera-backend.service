@@ -1,0 +1,16 @@
+[Unit]
+Description=Gesturera FastAPI Backend
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/gesturera
+# The app reads its settings from backend/.env itself. No EnvironmentFile here: systemd parses
+# quotes and backslashes differently. Without a valid SECRET_KEY there the service won't start.
+ExecStart=/home/ubuntu/gesturera/venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --ws-max-size 16384
+Restart=always
+RestartSec=3
+Environment=PATH=/home/ubuntu/gesturera/venv/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=multi-user.target

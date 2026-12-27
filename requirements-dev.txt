@@ -1,0 +1,5 @@
+# Everything needed to run the tests: python -m pytest tests
+-r requirements.txt
+-r backend/requirements.txt
+pytest>=9.0.3
+httpx>=0.28.1

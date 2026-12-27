@@ -1,8 +1,31 @@
 import torch
-from torch.utils.data import Dataset, random_split
+from torch.utils.data import Dataset, Subset
 import numpy as np
 import pandas as pd
 import os
+
+# Rows recorded while the wrong key was held: (first row, last row, recorded label, real label)
+V2_MISLABELLED = [(3233, 3653, 'F', 'G')]
+
+def load_v2(path):
+    """Read custom_landmarks_v2.csv with the known wrong labels corrected."""
+    data = pd.read_csv(path)
+    for first, last, recorded, real in V2_MISLABELLED:
+        if (data.label[first:last + 1] == recorded).all():  # not if the file was recorded anew
+            data.loc[first:last, 'label'] = real
+    return data
+
+def held_out(labels, share=0.2):
+    """
+    Mark a stretch in the middle of every recording. Neighbouring video frames are nearly
+    the same, so testing on randomly picked frames would make any model look good.
+    """
+    starts = np.flatnonzero(np.r_[True, labels[1:] != labels[:-1]])
+    test = np.zeros(len(labels), dtype=bool)
+    for start, end in zip(starts, np.r_[starts[1:], len(labels)]):
+        size = end - start
+        test[start + int(size * (0.5 - share / 2)):start + int(size * (0.5 + share / 2))] = True
+    return test
 
 class CustomLandmarkDataset(Dataset):
     """
@@ -79,7 +102,7 @@ def get_custom_datasets():
         print(f"  Loaded v1 dataset: {len(df_v1)} samples")
 
     if has_v2:
-        df_v2 = pd.read_csv(v2_path)
+        df_v2 = load_v2(v2_path)
         frames.append(df_v2)
         print(f"  Loaded v2 dataset: {len(df_v2)} samples")
 
@@ -101,11 +124,11 @@ def get_custom_datasets():
         pass
 
     # 80/20 split
-    train_sz = int(0.8 * len(full_dataset))
-    val_sz = len(full_dataset) - train_sz
-    train_dataset, val_dataset = random_split(full_dataset, [train_sz, val_sz])
+    test = held_out(full_dataset.labels)
+    train_dataset = Subset(full_dataset, np.flatnonzero(~test).tolist())
+    val_dataset = Subset(full_dataset, np.flatnonzero(test).tolist())
 
-    print(f"  Total samples: {len(full_dataset)} | Train: {train_sz} | Val: {val_sz}")
+    print(f"  Total samples: {len(full_dataset)} | Train: {len(train_dataset)} | Val: {len(val_dataset)}")
     print(f"  Classes ({len(full_dataset.classes)}): {full_dataset.classes}")
     print(f"  Input size: {input_size}")
 

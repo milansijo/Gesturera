@@ -1,12 +1,11 @@
 import cv2
 import torch
-import numpy as np
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 import urllib.request
 import os
 import mediapipe as mp
-from model import LandmarkModel
+from infer import load_model
 
 def normalize_landmarks(landmarks):
     """Normalize 21 landmarks: translate to wrist origin, scale to [-1, 1]."""
@@ -20,20 +19,6 @@ def normalize_landmarks(landmarks):
         coords = [v / max_val for v in coords]
     return coords
 
-def load_model():
-    model_path = os.path.join(os.path.dirname(__file__), '..', 'models', 'landmark_model.pth')
-    if not os.path.exists(model_path):
-        raise FileNotFoundError("Model not found. Please run collect_data.py then train.py")
-
-    checkpoint = torch.load(model_path, map_location='cpu')
-    classes = checkpoint['classes']
-    input_size = checkpoint.get('input_size', 63)  # default 63 for legacy models
-
-    model = LandmarkModel(num_classes=len(classes), input_size=input_size)
-    model.load_state_dict(checkpoint['state_dict'])
-    model.eval()
-    return model, classes, input_size
-
 def main():
     try:
         model, classes, input_size = load_model()
@@ -44,7 +29,7 @@ def main():
 
     model_path = "hand_landmarker.task"
     if not os.path.exists(model_path):
-        urllib.request.urlretrieve(
+        urllib.request.urlretrieve(  # nosec B310 - constant https URL
             "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
             model_path,
         )
